@@ -1,0 +1,45 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "JKEP：模拟双卡 MoE 流水线",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "torch.distributed.run",
+      "args": ["--standalone", "--nproc-per-node=2", "test/debug_moe_pipeline.py", "--tokens", "32", "--chunk-size", "8", "--show-values"],
+      "cwd": "${workspaceFolder}",
+      "env": {"CUDA_VISIBLE_DEVICES": "${input:twoGpus}"},
+      "console": "integratedTerminal",
+      "justMyCode": false,
+      "subProcess": true
+    },
+    {
+      "name": "JKEP：模拟双卡 FP8 量化",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "torch.distributed.run",
+      "args": ["--standalone", "--nproc-per-node=2", "test/debug_moe_quantization.py", "--scale-layout", "row", "--show-values"],
+      "cwd": "${workspaceFolder}",
+      "env": {"CUDA_VISIBLE_DEVICES": "${input:twoGpus}"},
+      "console": "integratedTerminal",
+      "justMyCode": false,
+      "subProcess": true
+    },
+    {
+      "name": "JKEP：完整 Qwen3，主进程 LLM -> 内部 mp worker",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "${workspaceFolder}/debug_qwen3_30B_A3B_jkep.py",
+      "args": ["--model", "${input:modelPath}", "--gpus", "${input:fourGpus}", "--execution-mode", "hybrid", "--variant", "base", "--pause-before-generate"],
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "justMyCode": false,
+      "subProcess": true
+    }
+  ],
+  "inputs": [
+    {"id": "twoGpus", "type": "promptString", "description": "两张空闲 GPU 编号", "default": "0,1"},
+    {"id": "fourGpus", "type": "promptString", "description": "四张空闲 GPU 编号", "default": "0,1,2,3"},
+    {"id": "modelPath", "type": "promptString", "description": "完整 Qwen3-30B-A3B 权重目录", "default": "/path/to/Qwen3-30B-A3B"}
+  ]
+}

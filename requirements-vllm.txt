@@ -1,0 +1,3 @@
+# Full-engine adapter uses private vLLM APIs: use the documented tested release.
+-r requirements.txt
+vllm==0.32.0

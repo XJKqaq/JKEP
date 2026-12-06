@@ -1,0 +1,5 @@
+# Kernel / simulated EP examples; use a compatible CUDA-enabled PyTorch environment.
+# Tested: Python 3.12, PyTorch 2.13.0+cu129, Triton 3.7.1 (RTX 4090).
+torch==2.13.0
+triton==3.7.1
+safetensors

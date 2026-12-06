@@ -1,0 +1,23 @@
+{
+  "status": "verified",
+  "fixed_strict_logit_comparisons": 112,
+  "all_fixed_exact": true,
+  "total_timing_samples": 192,
+  "source_hashes_verified": 440,
+  "local_cpu_tests": 8,
+  "remote_cpu_tests": 13,
+  "max_abs_pooled_latency_change_pct": 0.5031634071808733,
+  "pipeline_fix_latency_changes_pct": [
+    0.3295932076819552,
+    0.2751306254893393,
+    -0.12664249209055622
+  ],
+  "restored_gpus": [
+    0,
+    1,
+    2,
+    3
+  ],
+  "restoration_verified": true,
+  "scope": "Full 48-layer real-weight model, compile+PIECEWISE prefill; large-batch FULL decode not tested"
+}

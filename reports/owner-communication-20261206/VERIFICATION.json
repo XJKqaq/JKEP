@@ -1,0 +1,10 @@
+{
+  "status": "pass",
+  "formal_max_rank_samples": 2400,
+  "changed_payload_rank_candidate_checks": 80,
+  "measured_source_sha256": "cbb40f3ef2aef4b8adadfccf4ef9b47fcefb6fd5426d2e8fca4914dded0d15b8",
+  "validation_source_sha256": "6b82e86ca8ea7da5835744ef6891c1f00c4af26ab2a911d444cba22cdc7529ac",
+  "calls_verified_by_source": true,
+  "counts_exchange_timed": false,
+  "all_gpu_test_processes_exited": true
+}

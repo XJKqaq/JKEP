@@ -1,0 +1,30 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "jkep"
+description = "MoE expert parallel backend with NCCL, FP8 kernels, and communication-compute pipelines"
+readme = "README.md"
+version = "0.1.0"
+requires-python = ">=3.12"
+# The plugin gates the two supported releases before patching private APIs.
+dependencies = ["torch>=2.13", "triton>=3.7", "safetensors"]
+
+[project.optional-dependencies]
+vllm = ["vllm>=0.29.0,<=0.32.0"]
+
+[project.entry-points."vllm.general_plugins"]
+jkep = "jkep.integration.plugin:register"
+jkep_simple = "jkep.integration.simple_plugin:register"
+jkep_validation = "validation.plugin:register"
+jkep_debug = "direct_runtime:register"
+
+[tool.setuptools]
+py-modules = ["direct_runtime"]
+
+[tool.setuptools.packages.find]
+include = ["jkep*", "reference*", "validation*", "experiments*"]
+
+[tool.setuptools.data-files]
+"share/jkep" = ["docs/third_party/README.md"]

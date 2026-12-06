@@ -1,0 +1,26 @@
+{
+  "name": "jkep-moe-breakpoints",
+  "displayName": "JK-EP MoE Learning Breakpoints",
+  "description": "Add the configured vLLM/JK-EP learning breakpoints in this workspace.",
+  "publisher": "jkep-local",
+  "version": "0.1.1",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "main": "./extension.js",
+  "extensionKind": [
+    "workspace"
+  ],
+  "activationEvents": [
+    "onStartupFinished",
+    "onDebugResolve:debugpy"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "command": "jkep.installMoeBreakpoints",
+        "title": "JK-EP: 设置 vLLM/MoE 学习断点"
+      }
+    ]
+  }
+}
