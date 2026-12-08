@@ -3,3 +3,4 @@
 torch==2.13.0
 triton==3.7.1
 safetensors
+numpy

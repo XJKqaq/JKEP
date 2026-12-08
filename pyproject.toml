@@ -10,7 +10,7 @@ version = "0.1.0"
 requires-python = ">=3.12"
 keywords = ["moe", "expert-parallel", "nccl", "triton", "inference"]
 # The plugin gates the two supported releases before patching private APIs.
-dependencies = ["torch>=2.13", "triton>=3.7", "safetensors"]
+dependencies = ["torch>=2.13", "triton>=3.7", "safetensors", "numpy"]
 
 [project.optional-dependencies]
 vllm = ["vllm>=0.29.0,<=0.32.0"]
