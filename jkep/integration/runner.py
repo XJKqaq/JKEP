@@ -17,7 +17,7 @@ from jkep.model.router import RouterOutput
 from jkep.profiler.stages import Stages
 from jkep.integration.config import framework_all2all_backend, validate_framework_options
 from jkep.integration.input_layout import token_range, gather_tp_rows
-from jkep.integration.transport import get_peer_forward, resolve_transport
+from jkep.integration.transport import resolve_transport
 
 logger = init_logger("vllm.jkep")
 
@@ -151,7 +151,7 @@ class JKEPRunner(MoERunner):
         self.input_is_tp_sharded = p.use_sequence_parallel_moe
         # TP1/DP2 has no TP row split: every row already belongs to this DP
         # source. Attention/shared experts are replicated; routed experts are
-        # sharded across EP=2. Both transport choices always deduplicate.
+        # sharded across EP=2. NCCL dispatch always deduplicates.
         self.input_is_dp_local = self.input_is_tp_sharded or (
             p.tensor_parallel_size == 1 and p.data_parallel_size == 2
         )
@@ -185,25 +185,7 @@ class JKEPRunner(MoERunner):
             raise ValueError(
                 f"expected DP-major/TP-minor EP ordering; EP={members}, TP={tp_members}, DP rank={self.dp_rank}"
             )
-        # JKEP_TRANSPORT=auto（默认）：SM90+、单机、组内 CUDA P2P 全通且形状满足时用 Peer/TMA，
-        # 否则用 NCCL。判定在 EP 组的 CPU 组上 all_gather 一次硬件信息，所有 Rank 结果相同；
-        # 各层按同样顺序构造，首层之后命中缓存，不再通信。
-        if self.cudagraph:
-            # Peer 路径的 epoch 是 Host 标量、工作区按需分配，还不能 capture；graph 模式
-            # 统一走 NCCL 固定容量路径（capture size <= 256 保证 decode 批次都是固定容量）。
-            # 所有 Rank 配置相同，都会跳过 resolve_transport 的 all_gather，顺序仍一致。
-            if os.environ.get("JKEP_TRANSPORT", "auto") == "peer":
-                raise ValueError("JKEP_TRANSPORT=peer cannot be captured; use auto/nccl with graph")
-            self.transport, self.transport_reason = "nccl", "CUDA graph requires fixed-capacity NCCL"
-        else:
-            self.transport, self.transport_reason = resolve_transport(
-                get_ep_group().cpu_group,
-                hidden=self.moe_config.hidden_dim,
-                num_experts=self.moe_config.num_experts,
-                intermediate=self.moe_config.intermediate_size_per_partition,
-                dtype=cfg.model_config.dtype,
-                return_dtype=self.return_dtype,
-            )
+        self.transport, self.transport_reason = resolve_transport()
         self._checked = False
         self._shared_stream = None
         if (
@@ -427,13 +409,9 @@ class JKEPRunner(MoERunner):
                     shared_output = self._shared_experts._layer(hidden_states)
         local, routing = self.route_tokens(hidden_states, stages, router_logits)
         n = hidden_states.shape[0]
-        # 两种传输都始终去重。Host 侧各来源行数：Peer 用于工作区，NCCL 用于选择
-        # 固定容量 C=max(sizes)；所有 EP Rank 由同一份 Host 元数据得到相同的 C。
+        # 所有 EP Rank 由同一份 Host 元数据选择固定容量 C=max(sizes)。
         ep_sizes = self._ep_local_sizes(n)
-        owner_capacity = (
-            fixed_owner_capacity(self.owner_fixed, ep_sizes)
-            if self.transport == "nccl" else None
-        )
+        owner_capacity = fixed_owner_capacity(self.owner_fixed, ep_sizes)
         gate_up_weights = self.routed_experts.w13_weight
         down_weights = self.routed_experts.w2_weight
         self._check_layout(
@@ -443,9 +421,7 @@ class JKEPRunner(MoERunner):
             gate_up_weights,
             down_weights,
         )
-        if torch.cuda.is_current_stream_capturing() and (
-            self.transport != "nccl" or owner_capacity is None
-        ):
+        if torch.cuda.is_current_stream_capturing() and owner_capacity is None:
             # 变长路径要交换计数并在 Host 读取，capture 时会失败或把一次性的 split 固化进图。
             raise RuntimeError(
                 f"JK-EP capture needs fixed-capacity NCCL; transport={self.transport}, sizes={ep_sizes}"
@@ -453,27 +429,18 @@ class JKEPRunner(MoERunner):
         if owner_capacity is not None and not getattr(JKEPRunner, "_logged_fixed", False):
             JKEPRunner._logged_fixed = True
             logger.info("JK-EP fixed owner A2A active: capacity=%s sizes=%s", owner_capacity, ep_sizes)
-        if self.transport == "peer":
-            peer_forward = get_peer_forward(self.transport)
-
-            result, metadata = peer_forward(
-                local, routing.expert_ids, routing.routing_weights,
-                gate_up_weights, down_weights, self.ep_group,
-                source_rows=ep_sizes, stages=stages, validate=False,
-            )
-        else:
-            result, metadata = ep_forward(
-                local,
-                routing.expert_ids,
-                routing.routing_weights,
-                gate_up_weights,
-                down_weights,
-                self.ep_group,
-                stages=stages,
-                validate=False,
-                return_dtype=self.return_dtype,
-                fixed_capacity=owner_capacity,
-            )
+        result, metadata = ep_forward(
+            local,
+            routing.expert_ids,
+            routing.routing_weights,
+            gate_up_weights,
+            down_weights,
+            self.ep_group,
+            stages=stages,
+            validate=False,
+            return_dtype=self.return_dtype,
+            fixed_capacity=owner_capacity,
+        )
         if not self.input_is_dp_local:
             with stages.stage("TP_REASSEMBLE"):
                 result = gather_tp_rows(result, n, self.tp_group)

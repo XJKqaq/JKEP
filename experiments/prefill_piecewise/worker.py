@@ -61,9 +61,6 @@ def observation(worker):
         full_replays=getattr(worker.model_runner, "_prefill_full_replays", 0),
         graphs={str(k): v for k, v in state["graphs"].items()},
     )
-    comparison = getattr(sys.modules.get("jkep.integration.simple_runner"), "_moe_comparison", None)
-    if comparison is not None:
-        result["moe_comparison"] = comparison.describe()
     return result
 
 
@@ -215,8 +212,6 @@ def main():
     parser.add_argument("--dummy-weights", action="store_true")
     args = parser.parse_args()
     validate_backend_options(parser, args)
-    if args.verify_moe and not args.check_only:
-        parser.error("verify-moe requires --check-only")
     os.environ.update(
         JKEP_BACKEND="jkep",
         JKEP_MODEL_FAMILY="qwen3_moe",
@@ -261,7 +256,7 @@ def main():
     from jkep.integration.config import engine_options
 
     if args.variant != "base":
-        from experiments.workspace_reuse.executor import BackendExecutor
+        from jkep.backends.executor import BackendExecutor
         import jkep.integration.simple_runner as simple_module
 
         simple_module._backend_executor = BackendExecutor(
@@ -273,11 +268,6 @@ def main():
             save_fp8_experts=args.save_fp8_experts,
         )
         simple_module.ep_forward_simple = simple_module._backend_executor.forward
-        if args.verify_moe:
-            from experiments.prefill_piecewise.verify_moe import MoEComparison
-
-            simple_module._moe_comparison = MoEComparison(simple_module._backend_executor)
-            simple_module.ep_forward_simple = simple_module._moe_comparison.forward
 
     ProbeBase = JKEPRunner if args.backend == "original" else SimpleEPRunner
 
@@ -295,9 +285,9 @@ def main():
                 "jkep.model.moe_simple.ep_forward_simple"
                 if args.variant == "base"
                 else (
-                    "experiments.workspace_reuse.pipeline.ChunkPipeline.forward"
+                    "jkep.backends.pipeline.ChunkPipeline.forward"
                     if args.variant == "pipeline"
-                    else "experiments.workspace_reuse.core.ep_forward"
+                    else "jkep.backends.core.ep_forward"
                 )
             )
         )
@@ -342,8 +332,6 @@ def main():
 
         def forward_ep(self, hidden_states, **kwargs):
             state = torch.cuda.CUDAGraph._jkep_probe
-            if args.verify_moe:
-                simple_module._moe_comparison.layer_name = self.layer_name
             if state["active"] is not None:
                 state["graphs"][state["active"]]["layers"][self.layer_name] = list(
                     hidden_states.shape
@@ -423,7 +411,7 @@ def main():
         from experiments.prefill_piecewise import decode_observer
 
         report["decode_observer"] = llm.collective_rpc(decode_observer.install)
-    from checks.validate_vllm_moe_logits import (
+    from experiments.prefill_piecewise.logits_probe import (
         install_logits_probe,
         arm,
         commit,
@@ -494,12 +482,6 @@ def main():
         functional_decode = (
             llm.collective_rpc(decode_observer.commit) if args.decode_batches is not None else None
         )
-        if args.verify_moe:
-            metrics = functional_after["moe_comparison"]
-            report.setdefault("moe_comparisons", []).append(dict(case=case["name"], layers=metrics))
-            save(target, report)
-            assert len(metrics) == report["backend_proof"][0]["expected_layers"]
-            assert all(values[0] == 0 and values[1] == 0 for values in metrics.values()), metrics
         saved = llm.collective_rpc(commit, args=(str(args.output), case["name"], rank))
         tokens = [list(output.outputs[0].token_ids) for output in outputs]
         assert len(tokens) == len(case["prompts"]) and all(

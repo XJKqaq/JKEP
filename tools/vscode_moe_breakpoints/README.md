@@ -28,7 +28,7 @@ code --install-extension /tmp/jkep-moe-breakpoints.vsix
 扩展将安装结果写入同目录的 `moe-breakpoints-status.json`，并在
 **JK-EP Breakpoints** 输出通道记录状态；源码与锚点不一致时会提示错误。
 
-完整引擎启动入口见根目录 `VLLM_MP_DEBUG.md`，模拟前向入口见根目录 `README.md`。
+完整引擎启动入口见 [引擎调试](../../docs/debugging/vllm-engine.md)，模拟入口见 [README](../../README.md)。
 扩展只管理断点，不启动推理或管理 GPU 进程。多卡调试时应避免单个 Rank 暂停到通信超时；
 CUDA Graph 回放不会重新进入 Python 断点，可在预热和捕获阶段观察调用。
 

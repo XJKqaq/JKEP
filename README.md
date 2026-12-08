@@ -1,141 +1,100 @@
 # JK-EP
 
-JK-EP 是用于 MoE 推理的 Expert Parallel 后端，提供 Token 路由、跨卡通信、
-专家计算、FP8 量化和通信计算流水线，支持独立调试及 vLLM 集成。
-Python 发行包和模块统一命名为 `jkep`，环境变量使用 `JKEP_` 前缀；
-vLLM 插件包括 `jkep`、`jkep_simple`、`jkep_validation` 和 `jkep_debug`。
+面向 MoE 推理的 Expert Parallel 后端：固定容量 NCCL All-to-All、Token-Owner
+去重、Triton Grouped GEMM、FP8 W8A16，以及双缓冲通信计算流水线。
+提供独立运行示例和 vLLM 适配，Python 包名为 `jkep`。
 
-## 包含什么
+## 功能
 
-- **固定容量 NCCL EP**：Token-Owner 去重分发、专家计算、目标 Rank 局部加权归约、结果返回与恢复。
-- **FP8 W8A16**：E4M3FN 专家权重，按输出通道或二维块缩放；SM89 路径在 Kernel 内解量化为 BF16 参与 dot。
-- **通信计算流水线**：输入切 Chunk，两个 slot、CUDA Stream/Event 编排，支持 CUDA Graph 捕获和回放。
-- **vLLM 适配**：自定义 MoE Runner、真实 Qwen3-30B-A3B 调试入口、compile + 分段 Graph 实验入口。
-- 独立 PyTorch Reference、正确性检查、Benchmark，以及已有实验的报告摘要。
+- **Token redistribution**：按目标 rank 去重打包，输入向量、专家编号和路由权重一次发送。
+- **专家计算**：按专家重排，融合 Gate/Up + SwiGLU，Down projection 应用路由权重。
+- **FP8 W8A16**：E4M3FN 专家权重，支持按行或二维块 scale，Kernel 内解量化。
+- **流水线**：仅保留最终的 **2 slot / 1 NCCL communicator** 调度，支持 CUDA Graph。
+  启动阶段允许下一块去程与当前块计算重叠，稳态允许上一块回程与下一块计算重叠。
+- **vLLM 集成**：MoE Runner 插件、Qwen3 MoE 示例、可选 compile/Graph Prefill 实验。
+
+这是实验性推理后端；vLLM 适配使用私有 API。现有验证环境为 Python 3.12、
+PyTorch 2.13.0+cu129、Triton 3.7.1、vLLM 0.32.0、RTX 4090。
+完整模型集成、合成单层结果和生产服务性能属于不同验证范围。
+
+## 目录
 
 ```text
-JK-EP/
-├── jkep/                       基础实现、简化前向、Triton Kernel、vLLM 适配
-├── experiments/workspace_reuse/ 长输入、融合元数据、FP8、Chunk 流水线核心
-├── experiments/prefill_piecewise/ compile / Graph 实验和 Benchmark
-├── reference/                  独立 PyTorch Reference
-├── test/                       模拟前向与真实引擎入口
-├── checks/                     正确性检查
-├── benchmarks/                 独立基准
-├── tools/                      打包、调试与辅助工具
-├── reports/                    历史报告摘要（原始大文件保留在完整实验工作区）
-├── debug_qwen3_30B_A3B_jkep.py 单主进程 LLM -> vLLM 内部创建四个 worker
-├── direct_runtime.py           上述入口对应的自定义 MoE Runner 注册
-└── docs/third_party/           第三方来源说明及历史资料归档
+JKEP/
+├── jkep/                 可安装的运行库
+│   ├── backends/         融合前向、FP8、最终双 slot 流水线
+│   ├── distributed/      EP 映射、打包与通信
+│   ├── kernels/          Triton Kernel 和 Grouped GEMM
+│   ├── model/            Router 与 MoE 编排
+│   ├── integration/      vLLM 插件、Runner 与调试适配
+│   └── profiler/         NVTX 与可选阶段计时
+├── examples/             独立 MoE、量化、流水线和真实模型示例
+├── benchmarks/           最终实现的单层性能与 Timeline 采集
+├── tests/                少量启动、权重格式、资源和依赖检查
+├── experiments/          可选 vLLM compile/Graph Prefill 实验
+├── docs/                 架构、使用指南、重叠示意图和来源说明
+└── tools/                仓库检查、源码导出和 VS Code 辅助工具
 ```
 
-`workspace_reuse` 是沿用的历史目录名，当前主要存放扩展后端代码；不代表重新启用了已删除的
-跨层 workspace 缓存、Graph 生命周期管理或 R3 执行策略。
+历史三 slot / 双 NCCL 实现、独立 PyTorch Reference 和旧对比套件不在当前发行版中。
+核心库不会导入 `examples/` 或 `tests/`；示例的输出检查不等同于独立数值正确性证明。
 
-## 环境与安装
+## 安装
 
-在本目录使用 Python 3.12、兼容 CUDA 的 PyTorch/Triton 环境。已有 GPU 验证主要使用
-RTX 4090、PyTorch 2.13.0+cu129、Triton 3.7.1、vLLM 0.32.0。
-完整引擎入口依赖特定版本的 vLLM 私有 API，不能据此推断任意新版本可直接运行。
+在已经配置兼容 CUDA/PyTorch/Triton 的环境中执行：
 
 ```bash
-cd /path/to/JK-EP
-# 在已有配好 CUDA/PyTorch/Triton 的虚拟环境中执行，避免重新替换环境依赖。
 python -m pip install --no-deps --no-build-isolation -e .
 ```
 
-模拟 MoE 不需要安装 vLLM。依赖清单见 `requirements.txt`；完整引擎附加依赖见
-`requirements-vllm.txt`。历史环境清单保存在 `docs/third_party/upstream/requirements.txt`。
-发行包包含 `experiments` 和 `direct_runtime`，避免安装后找不到扩展计算路径。
+基础依赖见 [requirements.txt](requirements.txt)；可选引擎依赖见
+[requirements-vllm.txt](requirements-vllm.txt)。单层 MoE 示例不需要 vLLM 或模型权重。
 
-## 先从模拟前向调试
+## 快速运行
 
-以下每条命令独立运行，均需两张空闲 NVIDIA GPU 和 NCCL；不加载真实模型、不启动 vLLM。
-GPU 编号可通过 `CUDA_VISIBLE_DEVICES` 调整。
+从仓库根目录启动；下列命令需要两张空闲 NVIDIA GPU，GPU 编号按实际情况选择：
 
 ```bash
-# 小输入、固定容量 EP：先理解 dispatch / A2A / expert / combine。
-CUDA_VISIBLE_DEVICES=0,1 python -m torch.distributed.run --standalone --nproc-per-node=2 \
-  test/debug_ep_forward.py
+# 固定容量 EP 前向
+CUDA_VISIBLE_DEVICES=0,1 torchrun --standalone --nproc-per-node=2 examples/debug_ep_forward.py
 
-# 两个 slot，N32 / Chunk8，共四个 Chunk；CUDA Graph 回放和 Reference 对照。
-CUDA_VISIBLE_DEVICES=0,1 python -m torch.distributed.run --standalone --nproc-per-node=2 \
-  test/debug_moe_pipeline.py --tokens 32 --chunk-size 8 --show-values
+# 四个 chunk、双 slot、单 NCCL 组，捕获并回放 CUDA Graph
+CUDA_VISIBLE_DEVICES=0,1 torchrun --standalone --nproc-per-node=2 \
+  examples/debug_moe_pipeline.py --tokens 32 --chunk-size 8 --show-values
 
-# FP8 通道缩放。
-CUDA_VISIBLE_DEVICES=0,1 python -m torch.distributed.run --standalone --nproc-per-node=2 \
-  test/debug_moe_quantization.py --scale-layout row --show-values
-
-# FP8 块缩放与流水线同时开启；默认小尺寸也能展示尾块的处理。
-CUDA_VISIBLE_DEVICES=0,1 python -m torch.distributed.run --standalone --nproc-per-node=2 \
-  test/debug_moe_pipeline.py --quantization block --block-shape 128 128 --show-values
+# FP8 专家：row 或 block 缩放
+CUDA_VISIBLE_DEVICES=0,1 torchrun --standalone --nproc-per-node=2 \
+  examples/debug_moe_quantization.py --scale-layout row
 ```
 
-入口讲解：[量化](MOE_QUANTIZATION_GUIDE.md)、[通信计算流水线](MOE_PIPELINE_GUIDE.md)、
-[逐张量数据流](EP_FORWARD_TENSORS.md)、[基础简化前向](SIMPLE.md)。
-VS Code 的 `.vscode/launch.json` 提供模拟量化、模拟流水线和完整引擎三类入口；
-先选择配置了所需依赖的 Python 解释器。
-
-## 调试真实 vLLM 引擎
-
-四张空闲 GPU，完整 Qwen3-30B-A3B 权重，使用已验证的 vLLM 0.32.0 环境：
+完整 Qwen3-30B-A3B 模型示例需要四张 GPU 和已安装的 vLLM；先预览配置：
 
 ```bash
-python debug_qwen3_30B_A3B_jkep.py \
-  --model /path/to/Qwen3-30B-A3B --gpus 0,1,2,3 \
-  --execution-mode hybrid --variant base --pause-before-generate
+python examples/debug_qwen3_30B_A3B_jkep.py --dry-run
+python examples/debug_qwen3_30B_A3B_jkep.py \
+  --model /path/to/Qwen3-30B-A3B --gpus 0,1,2,3 --variant pipeline --execution-mode eager
 ```
 
-这个入口是**单主进程执行 `LLM(...)`，由 vLLM 初始化内部创建四个 GPU worker**，
-不是预先 torchrun 启动四个引擎。默认 Attention TP4 / DP1、专家 EP4；
-`hybrid` 使用 compile + FULL_AND_PIECEWISE，Prefill 与 Decode 使用对应 Graph 路径。
-可分别改为 `--variant pipeline` 或 `--variant fp8` 观察扩展后端；
-此入口没有组合这两个 variant，组合路径先用上面的模拟例子学习。
+该入口为单主进程，由 vLLM 初始化内部 worker；无需 torchrun。
+Attention 使用 TP4，MoE 专家使用 EP4，单个专家权重不做 TP 切分。
 
-不加载模型的配置预览：
+## 检查与性能
 
 ```bash
-python debug_qwen3_30B_A3B_jkep.py --dry-run
+python tools/check_repository.py
+CUDA_VISIBLE_DEVICES='' OMP_NUM_THREADS=1 python -m unittest discover -s tests -v
+
+# 双卡合成 MoE：每 rank 8192 token，Chunk2048
+CUDA_VISIBLE_DEVICES=0,1 OMP_NUM_THREADS=1 torchrun --standalone --nproc-per-node=2 \
+  benchmarks/benchmark_pipeline.py --tokens 8192 --chunks 2048 \
+  --output results/pipeline-8192.json
 ```
 
-初始化和 `generate` 断点直接放在根目录该脚本中；MoE 边界在
-`direct_runtime.py`、`jkep/integration/simple_runner.py`，计算核心在
-`jkep/model/moe_simple.py`、`experiments/workspace_reuse/core.py` 和 `pipeline.py`。
-更多说明见 [单主进程调试](VLLM_MP_DEBUG.md) 和 [引擎执行链路](VLLM_ENGINE_DEBUG.md)。
+结果目录、模型权重和原始 profiler 文件不提交。性能计时使用 CUDA Event，并取最慢 rank；
+重叠需要从 GPU Timeline 判断。见 [流水线与 profiling](docs/guides/pipeline.md)。
 
-## 长 Prefill 性能实验
+更多说明：[文档索引](docs/README.md)、[架构](docs/architecture.md)、
+[FP8](docs/guides/quantization.md)、[vLLM](docs/guides/vllm-integration.md)、
+[长 Prefill](docs/guides/large-prefill.md)、[贡献指南](CONTRIBUTING.md)。
 
-该实验入口沿用另一套已验证的 TP2 / DP2 / EP4 配置，由 torchrun 管理 Rank；
-它与上面的单主进程调试入口用途不同。
-每 DP 输入 8192 Token，TP 分工后每 EP 来源 Rank 为 4096 行；Chunk2048 对应两轮。
-
-```bash
-python experiments/prefill_piecewise/run.py \
-  --model /path/to/Qwen3-30B-A3B --output results/pipeline-8192 \
-  --backend simple --variant pipeline --mode piecewise \
-  --gpus 0,1,2,3 --tp 2 --dp 2 \
-  --max-batched-tokens 8192 --max-model-len 9216 \
-  --capture-sizes 128 8192 --chunk-size 2048 --pipeline-budget-mib 4096 \
-  --kv-cache-mib 1024 --warmup 2 --repeats 8 --cases prefill_b1_s8192
-```
-
-以另一个全新的输出目录运行相同命令、将 `--variant pipeline` 改为 `--variant fused`，
-得到不分块的整批对照。详细方法见
-[长输入 Benchmark](experiments/prefill_piecewise/LARGE_PIPELINE.md)。
-历史测量摘要位于 [reports](reports/README.md)，不代表本次打包重新完成了性能测量。
-
-## 验证
-
-在安装 PyTorch 的环境里，可先执行不需要 GPU 的检查：
-
-```bash
-CUDA_VISIBLE_DEVICES='' python -m unittest \
-  checks.test_moe_debug_entries \
-  experiments.workspace_reuse.test_quantization \
-  experiments.workspace_reuse.test_pipeline_resources \
-  experiments.prefill_piecewise.test_backend_options -v
-```
-
-第三方来源与历史资料见 [来源说明](docs/third_party/README.md)。历史 H100/DeepEP
-测量与本地 RTX 4090 实验分别记录，不能互相替代。
-模型权重、虚拟环境、编译缓存、原始 Profiler 大文件和未完成的新实验没有打入此目录。
+第三方代码来源和授权记录见 [来源说明](docs/third_party/README.md)；本次整理未新增许可证授权。

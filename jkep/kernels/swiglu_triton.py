@@ -1,6 +1,6 @@
 """课程风格的分块 GEMM 与 SwiGLU，不依赖 vLLM，也不做自动调优。
 
-PyTorch 对照实现位于 ``reference/expert.py::swiglu_reference``。两者使用
+实现使用
 相同的存储舍入边界：gate/up 投影、SiLU 和乘法按模型 dtype（BF16/FP32）
 舍入，down 在 FP32 中累加。路由与通信都在这些 Kernel 之外完成。
 """

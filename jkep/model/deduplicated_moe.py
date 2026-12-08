@@ -4,7 +4,7 @@
 多个分支合并成一份大向量，减少跨卡重复传输。Expert 编号和 FP32 路由权重
 仍按分支携带，目标卡再在本地展开给 Expert 计算。
 
-本模块不依赖 Peer/TMA；默认 CUDA 计算使用 Grouped GEMM，PyTorch 路径只用于
+默认 CUDA 计算使用 Grouped GEMM，PyTorch 路径只用于
 CPU 语义检查。
 """
 import torch

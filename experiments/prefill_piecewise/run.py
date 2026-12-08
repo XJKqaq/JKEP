@@ -64,8 +64,6 @@ def main():
     )
     args = parser.parse_args()
     validate_backend_options(parser, args)
-    if args.verify_moe and not args.check_only:
-        parser.error("verify-moe requires --check-only; verification changes execution cost")
     if min(args.warmup, args.repeats) < 1:
         parser.error("warmup/repeats must be positive")
     if len(args.gpus.split(",")) != args.tp * args.dp:
@@ -85,14 +83,9 @@ def main():
         Path(__file__).with_name("backend_options.py"),
         options_dir / "backend_options.py",
     )
+    shutil.copy2(Path(__file__).with_name("logits_probe.py"), options_dir / "logits_probe.py")
     if args.decode_batches is not None:
         shutil.copy2(Path(__file__).with_name("decode_observer.py"), options_dir / "decode_observer.py")
-    if args.variant != "base":
-        shutil.copytree(
-            root / "experiments/workspace_reuse",
-            stage / "experiments/workspace_reuse",
-            ignore=shutil.ignore_patterns("__pycache__"),
-        )
     worker_path = out / "probe-worker.py"
     shutil.copy2(Path(__file__).with_name("worker.py"), worker_path)
     path = stage / "jkep/integration/runner.py"
@@ -208,11 +201,6 @@ def main():
         command.append("--experimental-tp4")
     if args.capture_sizes is not None:
         command += ["--capture-sizes", *map(str, args.capture_sizes)]
-    if args.verify_moe:
-        shutil.copy2(
-            Path(__file__).with_name("verify_moe.py"), options_dir / "verify_moe.py"
-        )
-        command.append("--verify-moe")
     if args.dummy_weights:
         command.append("--dummy-weights")
     if args.fp8_experts:

@@ -1,0 +1,96 @@
+<div id="updated-moe-pipeline">
+  <h3>新流水线：4 个 chunk，2 个 slot</h3>
+  <div class="viz-row text-small" aria-label="图例">
+    <span><b class="key pack"></b>P：打包</span>
+    <span><b class="key forward"></b>F：去程 A2A</span>
+    <span><b class="key compute"></b>C：专家计算</span>
+    <span><b class="key backward"></b>R：回程 A2A</span>
+    <span><b class="key combine"></b>B：合并输出</span>
+  </div>
+  <div class="plot"></div>
+  <div class="text-small text-muted">单 rank GPU 执行依赖示意；横轴无实测时间单位，条长不代表性能。</div>
+  <div class="text-small">slot 0：chunk 0 → chunk 2　 ·　slot 1：chunk 1 → chunk 3</div>
+  <style>
+    #updated-moe-pipeline .key {display:inline-block;width:10px;height:10px;margin-right:5px;border-radius:2px}
+    #updated-moe-pipeline .pack {background:var(--viz-series-4)}
+    #updated-moe-pipeline .forward {background:var(--viz-series-1)}
+    #updated-moe-pipeline .compute {background:var(--viz-series-2)}
+    #updated-moe-pipeline .backward {background:var(--viz-series-3)}
+    #updated-moe-pipeline .combine {background:var(--viz-series-5)}
+    #updated-moe-pipeline .plot {width:100%;margin:12px 0 6px}
+    #updated-moe-pipeline svg {display:block;width:100%}
+    #updated-moe-pipeline svg text {fill:var(--foreground);font-size:12px}
+  </style>
+  <script>
+    (() => {
+      const root = document.getElementById('updated-moe-pipeline');
+      const plot = root.querySelector('.plot');
+      const ns = 'http://www.w3.org/2000/svg';
+      const tasks = [
+        ['P0','main',0,1,4,'chunk 0：打包到 slot 0 的发送区'],
+        ['P1','main',1,2,4,'chunk 1：打包到 slot 1 的发送区'],
+        ['C0','main',4,8,2,'chunk 0：专家计算；可与 F1 重叠'],
+        ['C1','main',8,12,2,'chunk 1：专家计算先于等待 R0；可与 R0 重叠'],
+        ['B0','main',12,13,5,'等待 R0 完成，合并 chunk 0；随后才复用 slot 0'],
+        ['P2','main',13,14,4,'slot 0 已合并完，打包 chunk 2'],
+        ['C2','main',18,22,2,'chunk 2：专家计算；可与 R1 重叠'],
+        ['B1','main',22,23,5,'等待 R1，合并 chunk 1；释放 slot 1'],
+        ['P3','main',23,24,4,'slot 1 已合并完，打包 chunk 3'],
+        ['C3','main',28,32,2,'chunk 3：专家计算；可与 R2 重叠'],
+        ['B2','main',32,33,5,'等待 R2，合并 chunk 2'],
+        ['B3','main',36,37,5,'循环结束，等待 R3 并合并最后一块'],
+        ['F0','nccl',1,4,1,'chunk 0：去程 A2A'],
+        ['F1','nccl',4,8,1,'chunk 1：去程 A2A；启动阶段可与 C0 重叠'],
+        ['R0','nccl',8,12,3,'chunk 0：回程 A2A；稳态可与 C1 重叠'],
+        ['F2','nccl',14,18,1,'chunk 2：去程 A2A；在 B0、P2 之后'],
+        ['R1','nccl',18,22,3,'chunk 1：回程 A2A；在 F2 之后，可与 C2 重叠'],
+        ['F3','nccl',24,28,1,'chunk 3：去程 A2A；在 B1、P3 之后'],
+        ['R2','nccl',28,32,3,'chunk 2：回程 A2A；可与 C3 重叠'],
+        ['R3','nccl',32,36,3,'chunk 3：最后一次回程 A2A'],
+      ];
+      function draw() {
+        const width = Math.max(280, plot.getBoundingClientRect().width);
+        const narrow = width < 520;
+        const left = 65, right = 8, height = 255;
+        const x = t => left + t / 37 * (width - left - right);
+        const svg = document.createElementNS(ns, 'svg');
+        svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
+        svg.setAttribute('role', 'img');
+        svg.setAttribute('aria-label', '主流和 NCCL 两条泳道；启动阶段 F1 与 C0 重叠，稳态 R0 与 C1、R1 与 C2、R2 与 C3 重叠；合并后才复用 slot。');
+        function add(tag, attributes, label) {
+          const el = document.createElementNS(ns, tag);
+          Object.entries(attributes).forEach(([k,v])=>el.setAttribute(k,v));
+          if (label !== undefined) el.textContent = label;
+          svg.appendChild(el);
+          return el;
+        }
+        add('text', {x:left,y:17}, '时间推进 →');
+        [[4,8,'F1 ∥ C0'],[8,12,'R0 ∥ C1'],[18,22,'R1 ∥ C2'],[28,32,'R2 ∥ C3']].forEach(([a,b,label]) => {
+          add('rect',{x:x(a),y:34,width:x(b)-x(a),height:127,fill:'var(--viz-series-2)',opacity:'.08'});
+          if (!narrow) add('text',{x:(x(a)+x(b))/2,y:50,'text-anchor':'middle'},label);
+        });
+        add('line',{x1:left,y1:173,x2:width-right,y2:173,stroke:'var(--border)'});
+        [['main',72,'main'],['nccl',122,'NCCL']].forEach(([lane,y,label])=>{
+          add('text',{x:1,y:y+20},label);
+          add('line',{x1:left,y1:y+32,x2:width-right,y2:y+32,stroke:'var(--border)'});
+        });
+        tasks.forEach(([label,lane,a,b,color,detail])=>{
+          const y = lane==='main'?72:122;
+          const markWidth = x(b)-x(a);
+          add('rect',{x:x(a)+.5,y,width:Math.max(1,markWidth-1),height:30,rx:2,
+            fill:`var(--viz-series-${color})`,opacity:'.28','data-tooltip':detail,
+            'aria-label':`${label}：${detail}`});
+          if(markWidth>=19) add('text',{x:(x(a)+x(b))/2,y:y+20,'text-anchor':'middle','pointer-events':'none'},label);
+        });
+        const phaseLabels = narrow ? [[4,'启动'],[18,'稳态：回传 ∥ 计算'],[34,'收尾']] :
+          [[4,'启动：去程 ∥ 计算'],[18,'稳态：上一块回传 ∥ 下一块计算'],[34,'收尾']];
+        phaseLabels.forEach(([t,label])=>add('text',{x:x(t),y:197,'text-anchor':t===4?'start':'middle'},label));
+        add('text',{x:left,y:225},narrow?'通信顺序：F0 F1 R0 F2 R1 F3 R2 R3':'通信调用顺序：F0 → F1 → R0 → F2 → R1 → F3 → R2 → R3');
+        add('text',{x:left,y:247},narrow?'P、B 位于 main；空白为依赖等待。':'main 空白处表示依赖等待；打包与专家计算仍在同一条流上串行。');
+        plot.replaceChildren(svg);
+      }
+      new ResizeObserver(draw).observe(plot);
+      draw();
+    })();
+  </script>
+</div>

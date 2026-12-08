@@ -137,8 +137,7 @@ def pack_by_destination_rank_fixed(
         Token=0、权重=0、expert_id=-1 的填充。restore_index 把每个原始记录
         映射到回传缓冲中的固定行。
 
-    计数和置换都在设备上完成，不读取 GPU 标量。逐记录循环版本见
-    reference/fixed_dispatch.py；小批量解码还可使用对应的 Triton 打包器。
+    计数和置换都在设备上完成，不读取 GPU 标量；小批量解码还可使用对应的 Triton 打包器。
     """
     _validate(tokens, expert_ids, routing_weights)
     if rows_per_rank < max(1, expert_ids.numel()):

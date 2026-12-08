@@ -111,7 +111,7 @@ def engine_options(
     if dp_size > 1 and not external:
         # 单进程无法创建 DP=2 所需的完整 TP×DP 进程拓扑。
         raise ValueError(
-            "offline DP=2 requires torchrun with external launcher; use test/deepep_alignment.py"
+            "offline DP=2 requires torchrun with external launcher; use examples/demo.py"
         )
     # Attention 使用 TP=1/2；启用 EP 后，MoE 专家分布在 TP×DP 个 rank 上。
     # eager + 同步调度保持通信顺序清晰；离线 DP=2 由 torchrun 启动 TP×2 个进程。

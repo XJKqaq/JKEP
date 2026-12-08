@@ -4,10 +4,11 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "jkep"
-description = "MoE expert parallel backend with NCCL, FP8 kernels, and communication-compute pipelines"
+description = "MoE expert parallel inference with NCCL, FP8 kernels, and a two-slot pipeline"
 readme = "README.md"
 version = "0.1.0"
 requires-python = ">=3.12"
+keywords = ["moe", "expert-parallel", "nccl", "triton", "inference"]
 # The plugin gates the two supported releases before patching private APIs.
 dependencies = ["torch>=2.13", "triton>=3.7", "safetensors"]
 
@@ -17,14 +18,11 @@ vllm = ["vllm>=0.29.0,<=0.32.0"]
 [project.entry-points."vllm.general_plugins"]
 jkep = "jkep.integration.plugin:register"
 jkep_simple = "jkep.integration.simple_plugin:register"
-jkep_validation = "validation.plugin:register"
-jkep_debug = "direct_runtime:register"
-
-[tool.setuptools]
-py-modules = ["direct_runtime"]
+jkep_debug = "jkep.integration.debug_runtime:register"
 
 [tool.setuptools.packages.find]
-include = ["jkep*", "reference*", "validation*", "experiments*"]
+include = ["jkep*", "experiments*"]
+exclude = ["tests*", "examples*", "benchmarks*"]
 
 [tool.setuptools.data-files]
 "share/jkep" = ["docs/third_party/README.md"]

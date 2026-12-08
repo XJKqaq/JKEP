@@ -1,2 +1,0 @@
-[vllm.general_plugins]
-jkep_debug = direct_runtime:register

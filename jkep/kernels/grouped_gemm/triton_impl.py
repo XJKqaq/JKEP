@@ -302,8 +302,6 @@ _BF16_FUSED_TILES = (
     (None, 128, 128, 8, 4),
 )
 _BF16_BLOCK_K = 64
-#: 改动前的固定 BF16 配置 (BM, BN, BK, warps, stages)；外部按 BM=128 构建计划时沿用。
-_BF16_LEGACY_TILE = (128, 128, 64, 8, 3)
 
 
 def _select(table, rows):
@@ -414,12 +412,7 @@ def grouped_gemm(
         raise ValueError("plan Expert count differs from grouped GEMM")
     config = _tile_config(x.dtype, x.shape[0])
     if plan.block_m != config[0]:
-        # Peer/TMA 工作区按固定 BM=128 预先构建计划，继续使用原 128x128x64 配置，
-        # 保证该路径的 Kernel 与改动前完全相同。
-        if x.dtype == torch.bfloat16 and plan.block_m == _BF16_LEGACY_TILE[0]:
-            config = _BF16_LEGACY_TILE
-        else:
-            raise ValueError(f"plan BM={plan.block_m} differs from tile BM={config[0]}")
+        raise ValueError(f"plan BM={plan.block_m} differs from tile BM={config[0]}")
     n = weights.shape[1]
     out = torch.empty((x.shape[0], n), device=x.device, dtype=output_dtype)
     if x.shape[0] == 0:

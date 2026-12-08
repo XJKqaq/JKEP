@@ -13,7 +13,7 @@ logger = init_logger("vllm.jkep_simple")
 
 
 class SimpleEPRunner(JKEPRunner):
-    """复用已验证的框架适配；不选择通用、变长或 Peer EP 前向。"""
+    """复用框架适配，固定使用短输入 NCCL EP 前向。"""
 
     # 默认 simple Kernel 的上限；长输入实验须同时替换前向并显式覆盖此值。
     simple_token_limit = 256

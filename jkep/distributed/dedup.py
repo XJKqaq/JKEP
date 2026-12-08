@@ -4,7 +4,7 @@
 会重复传输同一份 [H] 向量。本文件让每个 (Token, 目标 Rank) 只发送一份输入，
 Expert 分支在接收卡内部再展开。
 
-本文件只使用 PyTorch，可在 CPU/CUDA 上运行，不导入 Triton、Peer 显存或进程组。
+本文件只使用 PyTorch，可在 CPU/CUDA 上运行，不导入 Triton 或初始化进程组。
 专家编号是全局编号，采用均匀放置 E=P*L。
 """
 from dataclasses import dataclass

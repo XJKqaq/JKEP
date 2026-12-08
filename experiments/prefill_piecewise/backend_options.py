@@ -6,7 +6,7 @@ def add_backend_options(parser):
 
     parser.add_argument(
         "--variant",
-        choices=("base", "fused", "fp8", "fp8_reference", "pipeline"),
+        choices=("base", "fused", "fp8", "pipeline"),
         default="base",
     )
     parser.add_argument(
@@ -21,7 +21,6 @@ def add_backend_options(parser):
     parser.add_argument("--max-batched-tokens", type=int, default=256)
     parser.add_argument("--max-model-len", type=int, default=2304)
     parser.add_argument("--capture-sizes", type=int, nargs="+")
-    parser.add_argument("--verify-moe", action="store_true", help="compare each pipeline MoE with whole on identical inputs; functional runs only")
     parser.add_argument("--decode-batches", type=int, nargs="+", help="pure Decode requests per DP replica")
     parser.add_argument("--decode-steps", type=int, default=12)
     parser.add_argument("--max-seqs", type=int, default=8)
@@ -44,19 +43,14 @@ def capture_sizes(args):
 def validate_backend_options(parser, args):
     if args.backend == "original" and args.variant != "base":
         parser.error("experimental variants require --backend simple")
-    if (args.fp8_experts or args.save_fp8_experts) and args.variant not in (
-        "fp8",
-        "fp8_reference",
-    ):
-        parser.error("FP8 load/save requires --variant fp8/fp8_reference")
+    if (args.fp8_experts or args.save_fp8_experts) and args.variant != "fp8":
+        parser.error("FP8 load/save requires --variant fp8")
     if min(args.pipeline_budget_mib, args.max_pipelines) < 1:
         parser.error("pipeline-budget-mib/max-pipelines must be positive")
     if min(args.chunk_size, args.max_batched_tokens, args.max_model_len) < 1:
         parser.error("chunk-size/max-batched-tokens/max-model-len must be positive")
     if args.max_batched_tokens > 256 and args.variant not in ("fused", "pipeline"):
         parser.error("long-input budgets require --backend simple --variant fused/pipeline")
-    if args.verify_moe and args.variant != "pipeline":
-        parser.error("verify-moe requires --variant pipeline")
     if args.max_seqs < 1 or args.decode_steps < 2:
         parser.error("max-seqs must be positive and decode-steps must be >=2")
     if args.decode_prompt_len not in (1, 2):
